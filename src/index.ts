@@ -32,12 +32,32 @@ async function route(request: Request, env: Env): Promise<Response> {
 
   if (request.method === "GET" && pathname === "/") {
     return cors(
-      new Response(landingHtml, { headers: { "content-type": "text/html; charset=utf-8" } }),
+      new Response(landingHtml, {
+        headers: {
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": "public, max-age=3600, s-maxage=86400",
+        },
+      }),
     );
   }
 
+  if (request.method === "GET" && pathname === "/robots.txt") {
+    // Block bots from indexing authenticated /v1/* paths; allow public paths.
+    const body = "User-agent: *\nDisallow: /v1/\nAllow: /\nAllow: /healthz\nAllow: /openapi.yaml\n";
+    return new Response(body, {
+      headers: {
+        "content-type": "text/plain; charset=utf-8",
+        "cache-control": "public, max-age=86400",
+      },
+    });
+  }
+
   if (request.method === "GET" && pathname === "/healthz") {
-    return cors(json({ ok: true, version: env.VERSION, time: Date.now() }));
+    return cors(
+      json({ ok: true, version: env.VERSION, time: Date.now() }, 200, {
+        "cache-control": "no-store",
+      }),
+    );
   }
 
   if (request.method === "GET" && (pathname === "/openapi.yaml" || pathname === "/openapi.json")) {
@@ -46,6 +66,7 @@ async function route(request: Request, env: Env): Promise<Response> {
         headers: {
           "content-type": "application/yaml; charset=utf-8",
           "content-disposition": 'inline; filename="openapi.yaml"',
+          "cache-control": "public, max-age=3600, s-maxage=86400",
         },
       }),
     );
@@ -132,10 +153,10 @@ async function handleNotify(request: Request, env: Env): Promise<Response> {
   return json({ ok: true });
 }
 
-function json(body: unknown, status = 200): Response {
+function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...headers },
   });
 }
 
