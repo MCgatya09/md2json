@@ -1,6 +1,6 @@
 # md2json — Project Status Report
 
-Generated: 2026-07-25
+Generated: 2026-07-25 (initial) → updated 2026-07-27 (Post-publish Day 0)
 
 ## Goal
 
@@ -22,155 +22,118 @@ Ship a **$0-infrastructure**, RapidAPI-sellable **Markdown -> structured JSON co
 | Deploy path A (Cloudflare) + Provider path D (RapidAPI) | 2026-07-25 | Approved by user |
 | Stack: TypeScript + Workers + remark/remark-gfm/gray-matter | 2026-07-25 | Implemented |
 | Test stack: Vitest 2 + Vite 5 (Vitest 4 had a Windows ESM bug) | 2026-07-25 | Working |
+| Pricing: Option A ($0/$9/$29) | 2026-07-27 | **Live on Hub** |
+| RapidAPI proxy secret deployed to Cloudflare | 2026-07-27 | **Done** |
+| Visibility Private -> Public | 2026-07-27 | **Published** |
+| GitHub repo public (MIT, MCgatya09/md2json) | 2026-07-27 | **Done** |
+| Day 0 marketing copy (Reddit + Dev.to) | 2026-07-27 | Copy ready, posting is user task |
+| Day 0 monitoring workflow (scripts/daily-check.ps1) | 2026-07-27 | **Done**; first snapshot logged |
 
-## What is built and verified
+## Current state — 2026-07-27 (Day 0 of 14-day validation)
 
-### Code (`C:\Users\bodor\projects\md2json\`)
+| Step | Status |
+|------|--------|
+| 1. Piackutatás | ✅ Kész — GO 16/20 |
+| 2. Validáció | ✅ Kész |
+| 3. Spec (OpenAPI 3.0) | ✅ Kész |
+| 4. Implementáció | ✅ Kész |
+| 5. Tesztelés | ✅ 31/31 zöld |
+| 6. Deploy (Cloudflare Workers) | ✅ Production live (Workers version `f835fce5`) |
+| 7. Mérés (subs, latency, errors) | 🔄 Day 0/14 — under way |
+| 8. Iteráció | ⏳ Day 14 döntés alapján |
+| 9. Új projekt | ⏳ Csak pivot/shutdown esetén |
 
-```
-src/
-  index.ts        router, CORS, body-cap, input-shape detection
-  parser.ts       remark + gray-matter extraction
-  auth.ts         X-RapidAPI-Proxy-Secret, fail-open dev / fail-close prod
-  rateLimit.ts    per-key (100/day) + per-IP (10/min) in-memory token bucket
-  errors.ts       stable error codes
-  env.ts          shared Env interface
-docs/
-  openapi.yaml    OpenAPI 3.0 spec
-  deploy.md       Phase A/B/C/D deploy plan
-biome.json        lint + format (v2.5.5)
-wrangler.toml     dev (auth OPEN) + env.production (secret-closed)
-package.json      scripts: dev, deploy, test, typecheck, lint, check
-README.md, .gitignore
-landing/          static landing page (HTML, ~4 KB; pending Worker embed)
-```
+## Live URLs
 
-### Tests (27 / 27 passing)
-
-| File | Cases |
-|------|-------|
-| `parser.test.ts` | 10 (headings, GFM tables, tasklists, lists, code blocks, links, sections tree, frontmatter, 422 boundary) |
-| `auth.test.ts` | 7 (fail-open / fail-close logic, secret match / mismatch, header missing) |
-| `rateLimit.test.ts` | 4 (per-IP and per-key counter isolation) |
-| `router.test.ts` | 6 (integration via `unstable_dev`: healthz, parse raw, parse JSON envelope, options, 404) |
-
-Run: `npm run check` (typecheck + lint + tests) -- all clean.
-
-### Live deploy (temporary)
-
-URL: `https://md2json.invincible-coelurus.workers.dev` -- expires 60 minutes after deploy, intended only as smoke-test evidence before doing a permanent deploy.
-
-Verified endpoints:
-
-- `GET /healthz` -> `{"ok":true,"version":"0.1.0",...}`
-- `POST /v1/parse` (raw markdown) -> title, headings, sections, tables, lists, links
-- `POST /v1/parse` with YAML frontmatter -> `frontmatter` object extracted (title, author, tags)
-- `POST /v1/parse` with JSON envelope `{markdown, options}` -> respects `options.gfm`, etc.
-- `POST /v1/parse` with GFM tasklists `[x] / [ ]` -> `tasklists[].items[].checked: true | false`
-- `POST /v1/parse` (empty body) -> 400 `invalid_input`
-- `OPTIONS *` -> 204 with CORS headers
-
-### Bundle and infra
-
-- Worker bundle: 513.00 KiB (gzip: 101.97 KiB)
-- Worker startup: 19 ms
-- Cold start surface: minimal (stateless, no DB, no warmup logic)
-- Free-tier monthly bill: $0 (within 100k req/day and 10 ms CPU per request)
-
-## Competitor snapshot (from `research.md`)
-
-| Name | Subscribers | Pricing | Notes |
-|------|-------------|---------|-------|
-| `markdown-to-json` (RMHighlander) | 1 | BASIC $0 / PRO $15 / ULTRA $30 | 0 rating, 5-month freshness, Go+Goldmark |
-| `Anything To Markdown` (Climactic) | 14 | BASIC $0 / PRO $10 / ULTRA $48 / MEGA $99 | 9.5 popularity, much broader scope |
-| `Kanna`, `mdparse`, `Web-to-MD/JSON`, etc. | 1-10ea | varies | adjacent scopes |
-
-### Our differentiators (per `research.md` comparison)
-
-- YAML / TOML frontmatter extraction (competitor does not have this)
-- GFM tables -> JSON arrays with header-keyed rows
-- GFM tasklists with explicit `checked` state
-- Hierarchy-aware `sections[]` tree (not flat lists)
-- GFM strikethrough and autolinks on by default
-- MIT upstream (`remark`)
-- Edge-native (no cold starts)
-
-## Quality tooling in place
-
-- `@biomejs/biome@2.5.5` (lint + format, single tool, fast). Config: `"recommended"` rules minus `noNonNullAssertion` and `noShadowRestrictedNames`.
-- `tsc --noEmit` strict with `noUncheckedIndexedAccess`.
-- All text files written BOM-free via `[System.IO.File]::WriteAllText` (PowerShell `Set-Content -Encoding UTF8` was producing a BOM that broke Vite).
-- Vitest 2.1.x pinned for Windows reliability (Vitest 3.x and 4.x had `resolveCustomPool` Windows bugs).
-
-## Research baseline
-
-Document: `C:\Users\bodor\research.md`. Contains full phase-by-phase evidence with RapidAPI snapshot file references and gh_grep query citations. Go / No-go gate score: 16 / 20 -- GO.
+- **Production Worker**: https://md2json-prod.md2json-dev.workers.dev
+- **RapidAPI listing (public)**: https://rapidapi.com/bodormiki09/api/md2json
+- **GitHub repo (public)**: https://github.com/MCgatya09/md2json
+- **Live API key signup**: https://rapidapi.com/bodormiki09/api/md2json (BASIC free, ~30 sec)
 
 ## What still needs human action
 
-These two pipelines were approved earlier in this session, but only the human can execute the OAuth and form-filling steps:
+### Now / this week (recommended, not blocking the cycle)
 
-### Phase B -- permanent Cloudflare deploy
+1. **Google account password rotation** — a Playwright snapshot leaked the user's password into the conversation log on Day 0. Source: `myaccount.google.com/security`. Не necessary for the API, but mandatory for personal security.
+2. **Dev.to article publish** — copy is in `docs/devto-article.md`. Paste into dev.to "Create Post" UI, set `published: true`, publish.
+3. **GitHub PAT rotation** — the current PAT (`ghp_YN4k...`) expires in 30 days. Rotate at `https://github.com/settings/tokens` before that. The PAT was used to create the repo and push; it is not used by the Worker.
+4. **Reddit posting** — copy is in `docs/reddit-posts.md`. r/automation and r/SideProject **blocked by <100 karma account filter**. Either accumulate karma on the target account, ask a friend with an established account to crosspost, or try `/r/webdev` directly (also karma-gated, but less strictly).
 
-1. In a terminal at `C:\Users\bodor\projects\md2json`, run `npx wrangler login` (browser OAuth).
-2. Run `npx wrangler deploy --env production`.
-3. Set the production proxy secret:
-   ```bash
-   openssl rand -hex 32
-   npx wrangler secret put RAPIDAPI_PROXY_SECRET --env production
-   ```
-   Paste the hex string. Save it -- it is needed in Phase C.
-4. Smoke-test the new permanent URL:
-   - `curl https://<your-subdomain>.workers.dev/healthz` -> expect 200
-   - `curl -X POST https://<your-subdomain>.workers.dev/v1/parse -H "X-RapidAPI-Proxy-Secret: <hex>" -d "# Hello"` -> expect 200 JSON with `data.title: "Hello"`. Without the proxy secret header, must 401 (because production ENV is set).
+### Daily (Day 1–13)
 
-### Phase C -- RapidAPI Provider activation
+```powershell
+cd C:\Users\bodor\projects\md2json
+$env:RAPIDAPI_PROXY_SECRET = "<paste proxy secret>"
+.\scripts\daily-check.ps1
+# append to logs/daily-notes.md: "Day N (DATE) - subs: X, calls: Y, p95: Zms, errors: E%, notes: ..."
+```
 
-5. Register at `rapidapi.com` as a Provider. Personal info, banking, possibly VAT ID will be requested; this is a real commercial contract.
-6. Create a new API named `md2json`. Base URL = the permanent Workers URL from step 2. Proxy secret = the hex from step 3.
-7. Define pricing tiers: BASIC free (100 req/day), PRO $9/mo (10k req/day), ULTRA $29/mo (100k req/day). These are pegged slightly below the RMHighlander price ceiling.
-8. Publish the listing. Recommended title: "md2json - Markdown to Structured JSON API (with Frontmatter and GFM)". Recommended tags: `markdown`, `parser`, `tools`, `json`, `documentation`.
-9. Once published, share the RapidAPI API slug back to me (e.g. `md2json-default/api/md2json`) so I can update the landing-page CTA.
+Plus open the RapidAPI provider dashboard and read the subscriber count.
 
-The two phases above require the human because they involve: an OAuth browser flow, a real commercial agreement with RapidAPI, and personal information entry. None of these can be safely automated.
+### Day 14 — decision
 
-## What I will do as soon as those two phases are done
+```powershell
+.\scripts\day14-report.ps1
+# read RapidAPI subscribers, apply the Day 14 decision gate (below)
+```
 
-- Embed the landing page (`landing/index.html`) into the Worker `/` endpoint, deploy, smoke-test it.
-- Wire the email-capture form (`#notify`) to a free form-provider (Formspree or similar) once a destination URL is provided.
-- Turn on CF Workers Analytics + Real-time Logs monitoring.
-- Start the 14-day measurement clock (signup count, p95 latency, error rate, free-tier quota consumption).
-- Recompute the Go / No-go score on day 14 against actual numbers; propose continue / improve / pivot / shutdown.
-
-## Decisions the operator should be ready to make on day 14
-
-Based on the day-14 metric, the three plausible outcomes and the actions they should trigger:
+## Day 14 decision gate
 
 | 14-day outcome | Recommended action |
 |----------------|--------------------|
-| >= 5 paid or free subscribers | Continue iteration, add 1-2 documented use cases, consider PR outreach |
-| 1-4 subscribers | Improve: tighten listing copy, post to r/webdev + automation subs, A/B test the pricing tiers |
-| 0 subscribers | Shutdown: delete the Worker, archive the repo, document the negative result in research.md and pick the next niche |
+| ≥ 5 RapidAPI subscribers | Continue: v1.1 (full mdast AST tier-gating, custom schemas, GitHub Actions CI, organic marketing v2) |
+| 2-4 subscribers | Iterate: polish listing copy, post r/webdev + HN Show HN, refresh title/tags; re-measure 14 days |
+| 0-1 subscribers | Pivot or sunset: document negative result in `projects/research.md`, archive the RapidAPI listing, delete the Worker + KV namespace; next niche via `~/.agents/skills/market-research` workflow |
 
-## Risks and limits (already known)
+## Quality tooling in place
 
-| Risk | Mitigation in place | Residual exposure |
-|------|---------------------|-------------------|
-| RapidAPI discovery is poor for new APIs | Landing page + manual outreach (Phase D) | Still 0 -> 5 subscribers at 14 days is uncertain |
-| CF free-tier daily quota is global (100k req/day) | Per-IP rate limit + per-key soft cap | One aggressive abuser could exhaust the global quota; that's why Phase B step "monitor quota at 80%" matters |
-| Pure converter APIs monetize weakly | Differentiator feature gap, free tier as funnel | Hard ceiling on revenue per device if no RAG / chunking angle is added |
-| Maintaining two environment configs (dev + prod) | `[env.production]` block in `wrangler.toml` documented, `ENV` var switch in auth.ts | If operator forgets to switch ENV in the dashboard, dev leave-on could expose `/v1/parse` to anyone |
+- `@biomejs/biome@2.5.5` (lint + format). Config: `"recommended"` rules minus `noNonNullAssertion` and `noShadowRestrictedNames`. `!src/*.html` exclude for Wrangler Text module HTML.
+- `tsc --noEmit` strict with `noUncheckedIndexedAccess`.
+- Vitest 2.1.x pinned for Windows reliability (Vitest 3.x and 4.x had `resolveCustomPool` Windows bugs).
+- All text files written BOM-free via `[System.IO.File]::WriteAllText`.
+
+## Code files (current)
+
+```
+C:\Users\bodor\projects\md2json\
+├─ AGENTS.md          # current project state (this file's sibling)
+├─ STATUS.md          # this file
+├─ README.md
+├─ biome.json
+├─ tsconfig.json
+├─ vitest.config.ts
+├─ wrangler.toml      # production env with secret + KV + Text rules
+├─ package.json       # MIT, type=module
+├─ .gitignore         # +logs/, +.dev.vars.*, +session files
+├─ docs/
+│  ├─ rapidapi-listing.md
+│  ├─ operations.md   # expanded with Daily 5-min workflow + Threshold table
+│  ├─ launch-checklist.md   # publish steps piped DONE
+│  ├─ deploy.md
+│  ├─ openapi.yaml    # reference spec
+│  ├─ reddit-posts.md # NEW — 2 Reddit post copies (r/automation + r/webdev)
+│  └─ devto-article.md # NEW — ~2500-word Dev.to article
+├─ scripts/          # NEW dir
+│  ├─ daily-check.ps1  # daily monitoring snapshot -> logs/daily-<date>.json
+│  └─ day14-report.ps1 # decision gate summary from logs/*
+├─ src/              # 12 files (unchanged)
+│  ├─ index.ts, parser.ts, auth.ts, rateLimit.ts, errors.ts, env.ts
+│  ├─ html.d.ts, yaml.d.ts
+│  ├─ landing.html, landing.ts
+│  ├─ openapi.yaml, openapi.ts
+├─ test/             # 4 files, 31/31 green
+│  ├─ auth.test.ts, parser.test.ts, rateLimit.test.ts, router.test.ts
+└─ logs/             # gitignored; user-maintained
+   ├─ daily-2026-07-27.json   # Day 0 snapshot (present)
+   └─ daily-notes.md          # user-maintained narrative log
+```
 
 ## Cost so far
 
-$0 fixed, $0 variable. No paid upstream dependency, no Stripe account, no infra beyond CF free tier.
+$0 fixed, $0 variable. CF Workers free tier; RapidAPI free provider account; GitHub free; no paid upstream.
 
-## Files referenced
+## Cross-references
 
-| Path | Purpose |
-|------|---------|
-| `C:\Users\bodor\projects\md2json\README.md` | Public-facing project description |
-| `C:\Users\bodor\projects\md2json\STATUS.md` | This file -- current build state |
-| `C:\Users\bodor\projects\md2json\docs\openapi.yaml` | OpenAPI 3.0 contract |
-| `C:\Users\bodor\projects\md2json\docs\deploy.md` | Phase A/B/C/D deploy plan |
-| `C:\Users\bodor\research.md` | Market-research baseline with full evidence trail |
+- `projects/research.md` — Market-research baseline with full evidence trail.
+- `AGENTS.md` — Sit-on-the-toilet state recovery document for the next agent.
+- `docs/operations.md` — Daily routine + alert thresholds + admin/teardown.

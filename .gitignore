@@ -4,6 +4,7 @@ dist/
 .dev.vars
 .dev.vars.*
 *.log
+logs/
 .DS_Store
 .idea/
 .vscode/
@@ -12,5 +13,5 @@ coverage/
 .opencode/
 .session/
 session-ses_*.md
-# keep the parent `Az eredeti cél.txt` sem a-ban belul a project root outside-nel
+# keep the parent `Az eredeti cél.txt` sem a-a-ban belul a project root outside-nel
 # but the parent dir is not part of this repo anyway

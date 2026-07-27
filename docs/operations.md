@@ -2,6 +2,85 @@
 
 Post-launch doki: mit mérj, mit figyelj, mit amikor hiba történik.
 
+## 0. Daily 5-minute workflow (Day 0 → Day 14)
+
+This is the canonical morning routine for the 14-day validation cycle. Each
+step takes ~1 minute.
+
+### Step 1 — Run the automatic snapshot (1 min)
+
+```powershell
+cd C:\Users\bodor\projects\md2json
+
+# One-time setup for the session (paste your proxy secret, never write it to disk)
+$env:RAPIDAPI_PROXY_SECRET = "<paste proxy secret here>"
+
+# Run the daily snapshot (writes logs/daily-<date>.json + console one-liner)
+.\scripts\daily-check.ps1
+```
+
+Outputs look like:
+```
+[2026-07-28] healthz=OK (47.0ms) parse=OK (89.0ms, title=Daily Probe) auth401=OK  ->  logs\daily-2026-07-28.json
+```
+
+You want every cell to read `OK`. If any cell flips to `FAIL`, jump to
+section **"Threshold responses"** below.
+
+### Step 2 — Check RapidAPI provider dashboard (1 min)
+
+Open `https://rapidapi.com/bodormiki09/api/md2json` → Dashboard.
+
+- **Subscribers** count (the gating metric for Day 14 — ≥5 = continue, 2-4 = fix discoverability, 0-1 = pivot/shutdown)
+- Recent endpoints calls (any traffic?)
+- Pricing plan migrations (`BASIC → PRO`)
+
+### Step 3 — Glance at Cloudflare Workers Analytics (1 min)
+
+Open `https://dash.cloudflare.com` → md2json-prod → Analytics & Logs.
+
+- p95 latency (target < 150 ms)
+- Error rate (target < 1%)
+- 4xx breakdown — 429 = rate-limit pressure, 401 = proxy-secret drift
+
+### Step 4 — Note the day (1 min)
+
+Append one line to `logs/daily-notes.md`:
+```
+Day N (DATE) — subs: X, calls: Y, p95: Zms, errors: E%, notes: <free text>
+```
+
+This is the human-minute: any intuition (Reddit post was published today, a
+specific GitHub issue arrived, an unusual 500 spike) goes here. Days later
+this becomes the dataset for the Day 14 decision.
+
+### Step 5 — Weekly review (one extra minute on Day 7 and Day 14)
+
+Open `logs/daily-*.json` files and look for trends over the last 7 days
+(latency drift, error-rate creep, subscriber-count curve). Decision lever
+is still subscribers at Day 14, but trend lines factor in too.
+
+---
+
+## 0.1. Threshold responses
+
+| Signal | Threshold | Action |
+|--------|-----------|--------|
+| `healthz` failed | 2 consecutive days | Check Cloudflare status page; if green, redeploy (`npx wrangler deploy --env production`); if green + deploy fails, escalate to log triage below |
+| `parse_with_auth` failed (≥500) | Any single occurrence | `npx wrangler tail --env production`, look for `unhandled`; likely a parser edge case — fix and redeploy |
+| `parse_with_auth` failed (401) | Any single occurrence | Proxy secret drift — re-set `RAPIDAPI_PROXY_SECRET` via `wrangler secret put` and redeploy |
+| `auth401` check returns non-401 | Any single occurrence | `ENV` var may have flipped to `development` in production — check `wrangler.toml` `[env.production]` block and redeploy |
+| Error rate > 1% on Workers Analytics | 24h | Triage per "Súlyos hibás esetek" below |
+| p95 > 150 ms | 24h sustained | Likely a Cloudflare edge issue; wait 1 day; if persists, examine `/v1/parse` — possibly huge bodies from a single user (raise rate-limit hard cap is NOT the answer, raise body cap or accept it) |
+| Subscribers = 0 at Day 7 | Week 1 | Trigger discoverability fixes now, don't wait for Day 14: announce on Reddit r/automation + crosspost, ping developer-adjacent Discords/Slacks, polish listing title/tags |
+| 429 rate_limited spike | >50/day from a single RapidAPI user | Per-key cap is 100/day; one user is at 50%+ — decide if a single user's traffic pattern is legitimate (long-running RAG job = ok) or abusive (script loop = block). If malicious, manual block via `NOTIFY_KV` (does not auto-propagate yet — see "Known gaps") |
+| KV `notify_signup` logs but no 200 | Any | KV write may be failing; `wrangler tail --env production` then check for `notify_kv_put_failed` |
+
+### Known gaps
+- No automated alerting yet (cron-trigger based health probe deferred to v1.1)
+- No per-user block tooling beyond KV lookup + secret rotation
+- Logs only persisted to local `logs/daily-*.json`; not currently shipped off-box
+
 ## 1. Napi monitoring (1 perc)
 
 ### RapidAPI provider dashboard
@@ -20,7 +99,7 @@ Post-launch doki: mit mérj, mit figyelj, mit amikor hiba történik.
 - `npx wrangler tail --env production` (live stream)
 - vagy dashboard `Real-time Logs` ablak
 - Keresendő patternek:
-  - `notify_signup` -> a `/notify` POST szignupok száma (kůzül `env.NOTIFY_KV` már létezik)
+  - `notify_signup` -> a `/notify` POST szignupok száma (ůzül `env.NOTIFY_KV` már létezik)
   - `notify_kv_put_failed` -> KV write hiba, ellenőrizni a binding-et
   - `unhandled` -> aggasztó, cast retry-ol nagyon kell
   - `rate_limited` -> 429 count, ha sokkal növelni a kvóta-t
