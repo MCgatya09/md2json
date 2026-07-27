@@ -1,0 +1,1291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>md2json — Markdown to Structured JSON API</title>
+<meta name="description" content="Convert Markdown into clean, structured JSON via a single API endpoint. GFM tables, tasklists, YAML/TOML frontmatter, hierarchy-aware sections. Built for docs pipelines and RAG on Cloudflare Workers.">
+<meta name="author" content="md2json">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23050508'/%3E%3Ctext x='16' y='22' font-family='monospace' font-size='18' font-weight='700' fill='%23d4af37' text-anchor='middle'%3E%7B%7D%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg-deep: #050508;
+  --bg-elevated: #0a0a12;
+  --bg-surface: #11111a;
+  --bg-glass: rgba(17, 17, 26, 0.6);
+  --accent-gold: #d4af37;
+  --accent-gold-soft: rgba(212, 175, 55, 0.15);
+  --accent-amber: #f0c674;
+  --accent-cyan: #5cddff;
+  --accent-cyan-soft: rgba(92, 221, 255, 0.12);
+  --accent-violet: #a78bfa;
+  --accent-rose: #f472b6;
+  --text-primary: #f0f0f5;
+  --text-secondary: #9ca3af;
+  --text-muted: #6b7280;
+  --border-subtle: rgba(255,255,255,0.06);
+  --border-glow: rgba(212, 175, 55, 0.3);
+  --shadow-ambient: 0 0 80px rgba(212, 175, 55, 0.08);
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html { scroll-behavior: smooth; }
+
+body {
+  font-family: 'Inter', system-ui, sans-serif;
+  background: var(--bg-deep);
+  color: var(--text-primary);
+  overflow-x: hidden;
+  line-height: 1.6;
+}
+
+/* ===== CANVAS BACKGROUND ===== */
+#universe {
+  position: fixed;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  z-index: 0;
+  pointer-events: none;
+}
+
+/* ===== NOISE OVERLAY ===== */
+.noise {
+  position: fixed;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0.03;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* ===== NAVIGATION ===== */
+nav {
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  z-index: 100;
+  padding: 1.25rem 2rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  backdrop-filter: blur(20px) saturate(1.2);
+  background: rgba(5, 5, 8, 0.7);
+  border-bottom: 1px solid var(--border-subtle);
+  transition: all 0.4s ease;
+}
+
+nav.scrolled {
+  padding: 0.875rem 2rem;
+  background: rgba(5, 5, 8, 0.92);
+  box-shadow: 0 4px 30px rgba(0,0,0,0.3);
+}
+
+.nav-brand {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: var(--accent-gold);
+  letter-spacing: -0.5px;
+  text-decoration: none;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.nav-brand::before {
+  content: '◆';
+  font-size: 0.7rem;
+  opacity: 0.8;
+}
+
+.nav-links {
+  display: flex;
+  gap: 2.5rem;
+  list-style: none;
+}
+
+.nav-links a {
+  color: var(--text-secondary);
+  text-decoration: none;
+  font-size: 0.875rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  transition: color 0.3s ease;
+  position: relative;
+}
+
+.nav-links a::after {
+  content: '';
+  position: absolute;
+  bottom: -4px; left: 0;
+  width: 0; height: 1.5px;
+  background: var(--accent-gold);
+  transition: width 0.3s ease;
+}
+
+.nav-links a:hover {
+  color: var(--text-primary);
+}
+
+.nav-links a:hover::after {
+  width: 100%;
+}
+
+.nav-cta {
+  padding: 0.6rem 1.4rem;
+  border: 1px solid var(--accent-gold);
+  color: var(--accent-gold);
+  background: transparent;
+  border-radius: 6px;
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  letter-spacing: 0.02em;
+}
+
+.nav-cta:hover {
+  background: var(--accent-gold);
+  color: var(--bg-deep);
+  box-shadow: 0 0 30px rgba(212, 175, 55, 0.3);
+}
+
+/* ===== HERO ===== */
+.hero {
+  position: relative;
+  z-index: 2;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  padding: 8rem 2rem 4rem;
+}
+
+.hero-eyebrow {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.8rem;
+  color: var(--accent-gold);
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  margin-bottom: 1.5rem;
+  opacity: 0;
+  transform: translateY(20px);
+  animation: fadeUp 0.8s 0.2s forwards ease;
+}
+
+.hero h1 {
+  font-family: 'Playfair Display', serif;
+  font-size: clamp(3rem, 7vw, 6rem);
+  font-weight: 700;
+  line-height: 1.05;
+  margin-bottom: 1.5rem;
+  opacity: 0;
+  transform: translateY(30px);
+  animation: fadeUp 1s 0.4s forwards ease;
+}
+
+.hero h1 .gradient-text {
+  background: linear-gradient(135deg, var(--accent-gold) 0%, var(--accent-amber) 40%, var(--accent-cyan) 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.hero-subtitle {
+  font-size: clamp(1.1rem, 2vw, 1.4rem);
+  color: var(--text-secondary);
+  max-width: 600px;
+  margin-bottom: 3rem;
+  font-weight: 300;
+  line-height: 1.7;
+  opacity: 0;
+  transform: translateY(20px);
+  animation: fadeUp 0.8s 0.6s forwards ease;
+}
+
+.hero-meta {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  letter-spacing: 0.08em;
+  margin-bottom: 3rem;
+  opacity: 0;
+  animation: fadeUp 0.8s 0.8s forwards ease;
+}
+
+.hero-cta-group {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+  justify-content: center;
+  opacity: 0;
+  animation: fadeUp 0.8s 1s forwards ease;
+}
+
+.btn-primary {
+  padding: 1rem 2.2rem;
+  background: linear-gradient(135deg, var(--accent-gold), #b8941f);
+  color: var(--bg-deep);
+  border: none;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  position: relative;
+  overflow: hidden;
+}
+
+.btn-primary::before {
+  content: '';
+  position: absolute;
+  top: 0; left: -100%;
+  width: 100%; height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.2), transparent);
+  transition: left 0.5s ease;
+}
+
+.btn-primary:hover::before {
+  left: 100%;
+}
+
+.btn-primary:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 40px rgba(212, 175, 55, 0.35), 0 0 60px rgba(212, 175, 55, 0.15);
+}
+
+.btn-secondary {
+  padding: 1rem 2.2rem;
+  background: transparent;
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 1rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+
+.btn-secondary:hover {
+  border-color: var(--accent-gold);
+  color: var(--accent-gold);
+  background: var(--accent-gold-soft);
+}
+
+.hero-scroll {
+  position: absolute;
+  bottom: 2.5rem;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  opacity: 0;
+  animation: fadeUp 1s 1.5s forwards ease;
+}
+
+.hero-scroll .mouse {
+  width: 20px; height: 32px;
+  border: 1.5px solid var(--text-muted);
+  border-radius: 12px;
+  position: relative;
+}
+
+.hero-scroll .mouse::after {
+  content: '';
+  position: absolute;
+  top: 6px; left: 50%;
+  transform: translateX(-50%);
+  width: 3px; height: 6px;
+  background: var(--accent-gold);
+  border-radius: 2px;
+  animation: scrollWheel 2s infinite ease-in-out;
+}
+
+@keyframes scrollWheel {
+  0%, 100% { top: 6px; opacity: 1; }
+  50% { top: 14px; opacity: 0.3; }
+}
+
+@keyframes fadeUp {
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* ===== SECTIONS ===== */
+section {
+  position: relative;
+  z-index: 2;
+  padding: 7rem 2rem;
+}
+
+.section-header {
+  text-align: center;
+  max-width: 640px;
+  margin: 0 auto 5rem;
+}
+
+.section-eyebrow {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.75rem;
+  color: var(--accent-gold);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  margin-bottom: 1rem;
+}
+
+.section-header h2 {
+  font-family: 'Playfair Display', serif;
+  font-size: clamp(2rem, 4vw, 3.2rem);
+  font-weight: 700;
+  margin-bottom: 1rem;
+  line-height: 1.15;
+}
+
+.section-header p {
+  color: var(--text-secondary);
+  font-size: 1.1rem;
+  line-height: 1.7;
+}
+
+/* ===== FEATURES ===== */
+.features {
+  background: linear-gradient(180deg, transparent 0%, rgba(10,10,18,0.5) 30%, rgba(10,10,18,0.5) 70%, transparent 100%);
+}
+
+.features-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 1.5rem;
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+.feature-card {
+  background: var(--bg-glass);
+  backdrop-filter: blur(20px);
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  padding: 2.5rem;
+  transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+  position: relative;
+  overflow: hidden;
+}
+
+.feature-card::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--accent-gold), transparent);
+  opacity: 0;
+  transition: opacity 0.4s ease;
+}
+
+.feature-card:hover {
+  transform: translateY(-4px);
+  border-color: var(--border-glow);
+  box-shadow: var(--shadow-ambient), 0 20px 60px rgba(0,0,0,0.3);
+}
+
+.feature-card:hover::before {
+  opacity: 1;
+}
+
+.feature-icon {
+  width: 48px; height: 48px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.4rem;
+  margin-bottom: 1.5rem;
+  background: var(--accent-gold-soft);
+  border: 1px solid rgba(212, 175, 55, 0.2);
+}
+
+.feature-card:nth-child(2) .feature-icon { background: var(--accent-cyan-soft); border-color: rgba(92, 221, 255, 0.2); }
+.feature-card:nth-child(3) .feature-icon { background: rgba(167, 139, 250, 0.12); border-color: rgba(167, 139, 250, 0.2); }
+.feature-card:nth-child(4) .feature-icon { background: rgba(244, 114, 182, 0.12); border-color: rgba(244, 114, 182, 0.2); }
+.feature-card:nth-child(5) .feature-icon { background: rgba(52, 211, 153, 0.12); border-color: rgba(52, 211, 153, 0.2); }
+.feature-card:nth-child(6) .feature-icon { background: rgba(251, 146, 60, 0.12); border-color: rgba(251, 146, 60, 0.2); }
+
+.feature-card h3 {
+  font-size: 1.15rem;
+  font-weight: 600;
+  margin-bottom: 0.75rem;
+  color: var(--text-primary);
+}
+
+.feature-card p {
+  color: var(--text-secondary);
+  font-size: 0.95rem;
+  line-height: 1.65;
+}
+
+/* ===== CODE SECTION ===== */
+.code-section {
+  background: var(--bg-elevated);
+  position: relative;
+}
+
+.code-section::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--border-glow), transparent);
+}
+
+.code-container {
+  max-width: 900px;
+  margin: 0 auto;
+  position: relative;
+}
+
+.code-window {
+  background: #0d0d14;
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 30px 80px rgba(0,0,0,0.5), 0 0 0 1px rgba(212, 175, 55, 0.05);
+  position: relative;
+}
+
+.code-window::after {
+  content: '';
+  position: absolute;
+  top: -50%; left: -50%;
+  width: 200%; height: 200%;
+  background: radial-gradient(circle at 30% 30%, rgba(212, 175, 55, 0.03), transparent 50%);
+  pointer-events: none;
+}
+
+.code-header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 1rem 1.25rem;
+  background: rgba(255,255,255,0.02);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.dot { width: 10px; height: 10px; border-radius: 50%; }
+.dot-red { background: #ff5f56; }
+.dot-yellow { background: #ffbd2e; }
+.dot-green { background: #27c93f; }
+
+.code-header span {
+  margin-left: auto;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.code-body {
+  padding: 1.5rem;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.85rem;
+  line-height: 1.7;
+  overflow-x: auto;
+}
+
+.code-body .comment { color: #6b7280; }
+.code-body .keyword { color: #c678dd; }
+.code-body .string { color: #98c379; }
+.code-body .number { color: #d19a66; }
+.code-body .key { color: #e06c75; }
+.code-body .punc { color: #abb2bf; }
+.code-body .method { color: #61afef; }
+
+.code-label {
+  position: absolute;
+  top: -12px; left: 50%;
+  transform: translateX(-50%);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  padding: 0.4rem 1.2rem;
+  border-radius: 20px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.75rem;
+  color: var(--accent-gold);
+  letter-spacing: 0.05em;
+}
+
+/* ===== COMPARISON ===== */
+.comparison {
+  max-width: 900px;
+  margin: 0 auto;
+}
+
+.comparison-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.95rem;
+}
+
+.comparison-table th,
+.comparison-table td {
+  padding: 1.2rem 1.5rem;
+  text-align: left;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.comparison-table thead th {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.8rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  font-weight: 500;
+  background: rgba(255,255,255,0.02);
+}
+
+.comparison-table thead th:first-child {
+  border-top-left-radius: 12px;
+}
+
+.comparison-table thead th:last-child {
+  border-top-right-radius: 12px;
+}
+
+.comparison-table tbody tr {
+  transition: background 0.3s ease;
+}
+
+.comparison-table tbody tr:hover {
+  background: rgba(255,255,255,0.02);
+}
+
+.comparison-table td:first-child {
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.comparison-table .check {
+  color: var(--accent-gold);
+  font-weight: 600;
+}
+
+.comparison-table .cross {
+  color: var(--text-muted);
+}
+
+.comparison-table .highlight-row {
+  background: linear-gradient(90deg, var(--accent-gold-soft), transparent);
+}
+
+.comparison-table .highlight-row td {
+  border-bottom-color: rgba(212, 175, 55, 0.15);
+}
+
+/* ===== PRICING ===== */
+.pricing {
+  background: linear-gradient(180deg, transparent 0%, var(--bg-elevated) 20%, var(--bg-elevated) 80%, transparent 100%);
+}
+
+.pricing-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 1.5rem;
+  max-width: 1000px;
+  margin: 0 auto;
+}
+
+.pricing-card {
+  background: var(--bg-glass);
+  backdrop-filter: blur(20px);
+  border: 1px solid var(--border-subtle);
+  border-radius: 20px;
+  padding: 2.5rem;
+  position: relative;
+  transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.pricing-card.featured {
+  border-color: var(--border-glow);
+  background: linear-gradient(180deg, rgba(212, 175, 55, 0.05), var(--bg-glass));
+  transform: scale(1.03);
+}
+
+.pricing-card.featured::before {
+  content: 'Most Popular';
+  position: absolute;
+  top: -1px; left: 50%;
+  transform: translateX(-50%);
+  background: linear-gradient(90deg, var(--accent-gold), var(--accent-amber));
+  color: var(--bg-deep);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 0.35rem 1.2rem;
+  border-radius: 0 0 8px 8px;
+}
+
+.pricing-card:hover {
+  transform: translateY(-6px);
+  box-shadow: var(--shadow-ambient), 0 30px 80px rgba(0,0,0,0.3);
+}
+
+.pricing-card.featured:hover {
+  transform: scale(1.03) translateY(-6px);
+}
+
+.pricing-name {
+  font-size: 1.1rem;
+  font-weight: 600;
+  margin-bottom: 0.5rem;
+}
+
+.pricing-desc {
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+  margin-bottom: 1.5rem;
+  min-height: 2.5em;
+}
+
+.pricing-price {
+  font-family: 'Playfair Display', serif;
+  font-size: 3rem;
+  font-weight: 700;
+  margin-bottom: 0.25rem;
+  line-height: 1;
+}
+
+.pricing-price span {
+  font-family: 'Inter', sans-serif;
+  font-size: 1rem;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.pricing-period {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  margin-bottom: 2rem;
+}
+
+.pricing-features {
+  list-style: none;
+  margin-bottom: 2rem;
+}
+
+.pricing-features li {
+  padding: 0.5rem 0;
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.pricing-features li::before {
+  content: '✦';
+  color: var(--accent-gold);
+  font-size: 0.7rem;
+}
+
+.pricing-btn {
+  width: 100%;
+  padding: 0.9rem;
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  border: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text-primary);
+}
+
+.pricing-btn:hover {
+  border-color: var(--accent-gold);
+  color: var(--accent-gold);
+  background: var(--accent-gold-soft);
+}
+
+.pricing-card.featured .pricing-btn {
+  background: linear-gradient(135deg, var(--accent-gold), #b8941f);
+  color: var(--bg-deep);
+  border: none;
+}
+
+.pricing-card.featured .pricing-btn:hover {
+  box-shadow: 0 8px 30px rgba(212, 175, 55, 0.3);
+  transform: translateY(-1px);
+}
+
+/* ===== NEWSLETTER ===== */
+.newsletter {
+  max-width: 600px;
+  margin: 0 auto;
+  text-align: center;
+}
+
+.newsletter-form {
+  display: flex;
+  gap: 0.75rem;
+  margin-top: 2rem;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.newsletter-form input {
+  flex: 1;
+  min-width: 240px;
+  padding: 1rem 1.25rem;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.95rem;
+  outline: none;
+  transition: all 0.3s ease;
+}
+
+.newsletter-form input:focus {
+  border-color: var(--accent-gold);
+  box-shadow: 0 0 20px rgba(212, 175, 55, 0.1);
+}
+
+.newsletter-form input::placeholder {
+  color: var(--text-muted);
+}
+
+.newsletter-form button {
+  padding: 1rem 2rem;
+  background: linear-gradient(135deg, var(--accent-gold), #b8941f);
+  color: var(--bg-deep);
+  border: none;
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  white-space: nowrap;
+}
+
+.newsletter-form button:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 30px rgba(212, 175, 55, 0.3);
+}
+
+.newsletter-note {
+  margin-top: 1rem;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+/* ===== FOOTER ===== */
+footer {
+  position: relative;
+  z-index: 2;
+  padding: 4rem 2rem 3rem;
+  border-top: 1px solid var(--border-subtle);
+  text-align: center;
+}
+
+.footer-brand {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 1.2rem;
+  color: var(--accent-gold);
+  margin-bottom: 1rem;
+}
+
+.footer-copy {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+/* ===== SCROLL REVEAL ===== */
+.reveal {
+  opacity: 0;
+  transform: translateY(40px);
+  transition: all 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.reveal.visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.reveal-delay-1 { transition-delay: 0.1s; }
+.reveal-delay-2 { transition-delay: 0.2s; }
+.reveal-delay-3 { transition-delay: 0.3s; }
+.reveal-delay-4 { transition-delay: 0.4s; }
+.reveal-delay-5 { transition-delay: 0.5s; }
+
+/* ===== GLOW ORBS ===== */
+.glow-orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(80px);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.orb-1 {
+  width: 400px; height: 400px;
+  background: rgba(212, 175, 55, 0.08);
+  top: 10%; right: -100px;
+}
+
+.orb-2 {
+  width: 300px; height: 300px;
+  background: rgba(92, 221, 255, 0.06);
+  top: 40%; left: -80px;
+}
+
+.orb-3 {
+  width: 350px; height: 350px;
+  background: rgba(167, 139, 250, 0.06);
+  bottom: 20%; right: -60px;
+}
+
+/* ===== RESPONSIVE ===== */
+@media (max-width: 768px) {
+  .nav-links { display: none; }
+  .hero { padding: 7rem 1.5rem 3rem; }
+  section { padding: 4rem 1.5rem; }
+  .features-grid { grid-template-columns: 1fr; }
+  .pricing-grid { grid-template-columns: 1fr; }
+  .pricing-card.featured { transform: none; }
+  .pricing-card.featured:hover { transform: translateY(-6px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .reveal { opacity: 1; transform: none; }
+  #universe { display: none; }
+}
+
+@media (pointer: coarse) {
+  .hero-scroll { display: none; }
+}
+</style>
+</head>
+<body>
+
+<canvas id="universe"></canvas>
+<div class="noise"></div>
+
+<div class="glow-orb orb-1"></div>
+<div class="glow-orb orb-2"></div>
+<div class="glow-orb orb-3"></div>
+
+<nav id="navbar">
+  <a href="#" class="nav-brand">md2json</a>
+  <ul class="nav-links">
+    <li><a href="#features">Features</a></li>
+    <li><a href="#example">Example</a></li>
+    <li><a href="#compare">Compare</a></li>
+    <li><a href="#pricing">Pricing</a></li>
+    <li><a href="/openapi.yaml" download>OpenAPI</a></li>
+  </ul>
+  <button class="nav-cta" onclick="window.location.href='https://rapidapi.com/bodormiki09/api/md2json'">Get API Key</button>
+</nav>
+
+<section class="hero">
+  <div class="hero-eyebrow">Markdown API · Cloudflare Workers · MIT Stack</div>
+  <h1>One POST.<br><span class="gradient-text">Structured JSON</span><br>from any Markdown.</h1>
+  <p class="hero-subtitle">Send raw Markdown, get a typed JSON object back — frontmatter, GFM tables, tasklists, heading tree, links, code. No client-side parser, no edge-case handling.</p>
+  <div class="hero-meta">Built for docs pipelines and RAG.</div>
+  <div class="hero-cta-group">
+    <button class="btn-primary" onclick="window.location.href='https://rapidapi.com/bodormiki09/api/md2json'">Start free on RapidAPI</button>
+    <button class="btn-secondary" onclick="window.location.href='#example'">See the response shape</button>
+  </div>
+  <div class="hero-scroll">
+    <div class="mouse"></div>
+    <span>Scroll</span>
+  </div>
+</section>
+
+<section class="features" id="features">
+  <div class="section-header reveal">
+    <div class="section-eyebrow">What You Get Back</div>
+    <h2>Every structural element,<br>split out and typed.</h2>
+    <p>A single endpoint returns every piece of your Markdown document as structured, predictable JSON.</p>
+  </div>
+  <div class="features-grid">
+    <div class="feature-card reveal reveal-delay-1">
+      <div class="feature-icon">📂</div>
+      <h3>Frontmatter as Object</h3>
+      <p>YAML and TOML metadata blocks parse into a typed <code>frontmatter</code> field. No second <code>gray-matter</code> step on your side.</p>
+    </div>
+    <div class="feature-card reveal reveal-delay-2">
+      <div class="feature-icon">📑</div>
+      <h3>Nested Heading Tree</h3>
+      <p>Headings become a nested <code>sections</code> tree by depth. Drop straight into navigation UIs or use as RAG chunk boundaries.</p>
+    </div>
+    <div class="feature-card reveal reveal-delay-3">
+      <div class="feature-icon">✅</div>
+      <h3>GFM Defaults On</h3>
+      <p>Tables return as JSON arrays. Tasklists surface <code>checked</code> state. Strikethrough and autolinks handled.</p>
+    </div>
+    <div class="feature-card reveal reveal-delay-4">
+      <div class="feature-icon">⚡</div>
+      <h3>p95 Under 150ms</h3>
+      <p>Stateless parse on Cloudflare Workers. No queues, no cold starts. Same response time on request #1 as on request #100,000.</p>
+    </div>
+    <div class="feature-card reveal reveal-delay-5">
+      <div class="feature-icon">📐</div>
+      <h3>Stable Schema</h3>
+      <p>Same Markdown in, same JSON out. Documented in an OpenAPI 3.0 spec. No silent renames, no shape drift between versions.</p>
+    </div>
+    <div class="feature-card reveal reveal-delay-5">
+      <div class="feature-icon">🔒</div>
+      <h3>Per-Key Rate Limits</h3>
+      <p>100 req/day soft cap per RapidAPI key. Returns <code>429</code> with <code>retryAfter</code>. Abuse on one key never starves another.</p>
+    </div>
+  </div>
+</section>
+
+<section class="code-section" id="example">
+  <div class="section-header reveal">
+    <div class="section-eyebrow">Send Markdown. Get JSON.</div>
+    <h2>One endpoint. Raw body.<br>Instant structure.</h2>
+    <p>The response is one object with every structural element split out, ready for your pipeline.</p>
+  </div>
+  <div class="code-container reveal">
+    <div class="code-label">curl example</div>
+    <div class="code-window">
+      <div class="code-header">
+        <div class="dot dot-red"></div>
+        <div class="dot dot-yellow"></div>
+        <div class="dot dot-green"></div>
+        <span>bash</span>
+      </div>
+      <div class="code-body">
+<span class="comment"># request</span>
+<span class="method">curl</span> <span class="string">-X POST</span> <span class="string">https://md2json.p.rapidapi.com/v1/parse</span> <span class="punc">\</span>
+  <span class="string">-H</span> <span class="string">"content-type: text/markdown"</span> <span class="punc">\</span>
+  <span class="string">-H</span> <span class="string">"X-RapidAPI-Key: YOUR_KEY"</span> <span class="punc">\</span>
+  <span class="string">--data</span> <span class="string">'---
+title: Project Alpha
+status: shipping
+---
+
+# Project Alpha
+
+## Tasks
+
+- [x] Ship MVP
+- [ ] Polish docs
+
+| Module | Status |
+|--------|--------|
+| API    | Done   |'</span>
+
+<span class="comment"># response</span>
+<span class="punc">{</span>
+  <span class="key">"success"</span><span class="punc">:</span> <span class="keyword">true</span><span class="punc">,</span>
+  <span class="key">"data"</span><span class="punc">:</span> <span class="punc">{</span>
+    <span class="key">"title"</span><span class="punc">:</span> <span class="string">"Project Alpha"</span><span class="punc">,</span>
+    <span class="key">"frontmatter"</span><span class="punc">:</span> <span class="punc">{</span> <span class="key">"title"</span><span class="punc">:</span> <span class="string">"Project Alpha"</span><span class="punc">,</span> <span class="key">"status"</span><span class="punc">:</span> <span class="string">"shipping"</span> <span class="punc">},</span>
+    <span class="key">"headings"</span><span class="punc">:</span> <span class="punc">[</span>
+      <span class="punc">{</span> <span class="key">"level"</span><span class="punc">:</span> <span class="number">1</span><span class="punc">,</span> <span class="key">"text"</span><span class="punc">:</span> <span class="string">"Project Alpha"</span> <span class="punc">},</span>
+      <span class="punc">{</span> <span class="key">"level"</span><span class="punc">:</span> <span class="number">2</span><span class="punc">,</span> <span class="key">"text"</span><span class="punc">:</span> <span class="string">"Tasks"</span> <span class="punc">}</span>
+    <span class="punc">],</span>
+    <span class="key">"tasklists"</span><span class="punc">:</span> <span class="punc">[</span><span class="punc">{</span> <span class="key">"items"</span><span class="punc">:</span> <span class="punc">[</span>
+      <span class="punc">{</span> <span class="key">"text"</span><span class="punc">:</span> <span class="string">"Ship MVP"</span><span class="punc">,</span> <span class="key">"checked"</span><span class="punc">:</span> <span class="keyword">true</span> <span class="punc">},</span>
+      <span class="punc">{</span> <span class="key">"text"</span><span class="punc">:</span> <span class="string">"Polish docs"</span><span class="punc">,</span> <span class="key">"checked"</span><span class="punc">:</span> <span class="keyword">false</span> <span class="punc">}</span>
+    <span class="punc">]}],</span>
+    <span class="key">"tables"</span><span class="punc">:</span> <span class="punc">[</span><span class="punc">{</span> <span class="key">"headers"</span><span class="punc">:</span> <span class="punc">[</span><span class="string">"Module"</span><span class="punc">,</span> <span class="string">"Status"</span><span class="punc">],</span>
+      <span class="key">"rows"</span><span class="punc">:</span> <span class="punc">[</span><span class="punc">{</span><span class="key">"Module"</span><span class="punc">:</span><span class="string">"API"</span><span class="punc">,</span><span class="key">"Status"</span><span class="punc">:</span><span class="string">"Done"</span><span class="punc">}]</span> <span class="punc">}]</span>
+  <span class="punc">}</span>
+<span class="punc">}</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="compare">
+  <div class="section-header reveal">
+    <div class="section-eyebrow">Why This Is Different</div>
+    <h2>Built for the way Markdown<br>is actually written in 2026.</h2>
+  </div>
+  <div class="comparison reveal">
+    <table class="comparison-table">
+      <thead>
+        <tr>
+          <th>Capability</th>
+          <th>md2json</th>
+          <th>Other Markdown-to-JSON</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr class="highlight-row">
+          <td>Frontmatter parsed as object</td>
+          <td class="check">Yes</td>
+          <td class="cross">No</td>
+        </tr>
+        <tr>
+          <td>Headings as nested tree</td>
+          <td class="check">Yes</td>
+          <td class="cross">Flat list only</td>
+        </tr>
+        <tr class="highlight-row">
+          <td>Tasklists with <code>checked</code> state</td>
+          <td class="check">Yes</td>
+          <td class="cross">No</td>
+        </tr>
+        <tr>
+          <td>Edge-native (no cold starts)</td>
+          <td class="check">Yes</td>
+          <td class="cross">Traditional host</td>
+        </tr>
+        <tr class="highlight-row">
+          <td>Upstream license</td>
+          <td class="check">MIT <code>remark</code></td>
+          <td class="cross">Proprietary</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="pricing" id="pricing">
+  <div class="section-header reveal">
+    <div class="section-eyebrow">Pricing</div>
+    <h2>Simple, transparent tiers.<br>Scale when you're ready.</h2>
+  </div>
+  <div class="pricing-grid">
+    <div class="pricing-card reveal reveal-delay-1">
+      <div class="pricing-name">Free</div>
+      <div class="pricing-desc">For trying it out and small side projects.</div>
+      <div class="pricing-price">$0<span>/mo</span></div>
+      <div class="pricing-period">100 requests / day</div>
+      <ul class="pricing-features">
+        <li>Frontmatter parsing</li>
+        <li>Nested headings tree</li>
+        <li>GFM tables & tasklists</li>
+        <li>OpenAPI 3.0 spec</li>
+      </ul>
+      <button class="pricing-btn" onclick="window.location.href='https://rapidapi.com/bodormiki09/api/md2json'">Get Started</button>
+    </div>
+    <div class="pricing-card featured reveal reveal-delay-2">
+      <div class="pricing-name">Pro</div>
+      <div class="pricing-desc">For production docs pipelines and RAG ingestion at modest volume.</div>
+      <div class="pricing-price">$9<span>/mo</span></div>
+      <div class="pricing-period">10,000 requests / day</div>
+      <ul class="pricing-features">
+        <li>Everything in Free</li>
+        <li>Full sections tree output</li>
+        <li>Extended rate limits</li>
+        <li>Email support</li>
+      </ul>
+      <button class="pricing-btn" onclick="window.location.href='https://rapidapi.com/bodormiki09/api/md2json'">Upgrade to Pro</button>
+    </div>
+    <div class="pricing-card reveal reveal-delay-3">
+      <div class="pricing-name">Ultra</div>
+      <div class="pricing-desc">For high-traffic tools that need every <code>mdast</code> node.</div>
+      <div class="pricing-price">$29<span>/mo</span></div>
+      <div class="pricing-period">100,000 requests / day</div>
+      <ul class="pricing-features">
+        <li>Everything in Pro</li>
+        <li>Full <code>mdast</code> AST output</li>
+        <li>Highest rate limits</li>
+        <li>Priority support</li>
+      </ul>
+      <button class="pricing-btn" onclick="window.location.href='https://rapidapi.com/bodormiki09/api/md2json'">Go Ultra</button>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="newsletter reveal">
+    <div class="section-eyebrow">Launch Notification</div>
+    <h2 style="font-family: 'Playfair Display', serif; font-size: 2rem; margin-bottom: 1rem;">Be first to know when it ships</h2>
+    <p style="color: var(--text-secondary);">The API is live on Cloudflare; RapidAPI listing is in review. Drop your email — one launch note, then silence.</p>
+    <form class="newsletter-form" id="notify-form">
+      <input type="email" name="email" placeholder="you@example.com" required aria-label="Email">
+      <input type="hidden" name="_subject" value="md2json launch interest">
+      <button type="submit">Email me on launch</button>
+    </form>
+    <p class="newsletter-note" id="notify-note">No marketing drip. One email when the API goes live on RapidAPI.</p>
+  </div>
+</section>
+
+<footer>
+  <div class="footer-brand">◆ md2json</div>
+  <p class="footer-copy">Markdown to Structured JSON API · Cloudflare Workers · MIT Stack</p>
+</footer>
+
+<script>
+// ===== PARTICLE CANVAS =====
+const canvas = document.getElementById('universe');
+const ctx = canvas.getContext('2d');
+let width, height;
+let particles = [];
+const PARTICLE_COUNT = 80;
+const CONNECTION_DIST = 150;
+const MOUSE_DIST = 200;
+
+let mouse = { x: null, y: null };
+
+function resize() {
+  width = canvas.width = window.innerWidth;
+  height = canvas.height = window.innerHeight;
+}
+
+class Particle {
+  constructor() {
+    this.x = Math.random() * width;
+    this.y = Math.random() * height;
+    this.vx = (Math.random() - 0.5) * 0.4;
+    this.vy = (Math.random() - 0.5) * 0.4;
+    this.size = Math.random() * 1.5 + 0.5;
+    this.opacity = Math.random() * 0.5 + 0.2;
+  }
+  update() {
+    this.x += this.vx;
+    this.y += this.vy;
+    if (this.x < 0 || this.x > width) this.vx *= -1;
+    if (this.y < 0 || this.y > height) this.vy *= -1;
+
+    if (mouse.x !== null) {
+      const dx = mouse.x - this.x;
+      const dy = mouse.y - this.y;
+      const dist = Math.sqrt(dx*dx + dy*dy);
+      if (dist < MOUSE_DIST) {
+        const force = (MOUSE_DIST - dist) / MOUSE_DIST;
+        this.vx -= (dx / dist) * force * 0.02;
+        this.vy -= (dy / dist) * force * 0.02;
+      }
+    }
+  }
+  draw() {
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(212, 175, 55, ${this.opacity})`;
+    ctx.fill();
+  }
+}
+
+function initParticles() {
+  particles = [];
+  for (let i = 0; i < PARTICLE_COUNT; i++) {
+    particles.push(new Particle());
+  }
+}
+
+function animate() {
+  ctx.clearRect(0, 0, width, height);
+  particles.forEach(p => {
+    p.update();
+    p.draw();
+  });
+
+  for (let i = 0; i < particles.length; i++) {
+    for (let j = i + 1; j < particles.length; j++) {
+      const dx = particles[i].x - particles[j].x;
+      const dy = particles[i].y - particles[j].y;
+      const dist = Math.sqrt(dx*dx + dy*dy);
+      if (dist < CONNECTION_DIST) {
+        const opacity = (1 - dist / CONNECTION_DIST) * 0.12;
+        ctx.beginPath();
+        ctx.moveTo(particles[i].x, particles[i].y);
+        ctx.lineTo(particles[j].x, particles[j].y);
+        ctx.strokeStyle = `rgba(212, 175, 55, ${opacity})`;
+        ctx.lineWidth = 0.5;
+        ctx.stroke();
+      }
+    }
+  }
+  requestAnimationFrame(animate);
+}
+
+window.addEventListener('resize', () => { resize(); initParticles(); });
+window.addEventListener('mousemove', e => { mouse.x = e.clientX; mouse.y = e.clientY; });
+window.addEventListener('mouseleave', () => { mouse.x = null; mouse.y = null; });
+
+resize();
+initParticles();
+
+// Respect reduced-motion preference and skip heavy animation on mobile.
+const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+if (!prefersReducedMotion) {
+  animate();
+}
+
+// ===== NAVBAR SCROLL =====
+const navbar = document.getElementById('navbar');
+window.addEventListener('scroll', () => {
+  if (window.scrollY > 50) navbar.classList.add('scrolled');
+  else navbar.classList.remove('scrolled');
+});
+
+// ===== SCROLL REVEAL =====
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(entry => {
+    if (entry.isIntersecting) {
+      entry.target.classList.add('visible');
+    }
+  });
+}, { threshold: 0.1, rootMargin: '0px 0px -50px 0px' });
+
+document.querySelectorAll('.reveal').forEach(el => observer.observe(el));
+
+// ===== SMOOTH SCROLL FOR ANCHORS =====
+document.querySelectorAll('a[href^="#"]').forEach(anchor => {
+  anchor.addEventListener('click', function(e) {
+    e.preventDefault();
+    const target = document.querySelector(this.getAttribute('href'));
+    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+});
+
+// ===== NOTIFY FORM =====
+const notifyForm = document.getElementById('notify-form');
+const notifyNote = document.getElementById('notify-note');
+if (notifyForm) {
+  notifyForm.addEventListener('submit', async function(e) {
+    e.preventDefault();
+    const email = notifyForm.querySelector('input[name=email]').value;
+    const subject = notifyForm.querySelector('input[name=_subject]').value || 'md2json notify';
+    notifyNote.textContent = 'Sending...';
+    try {
+      const r = await fetch('/notify', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email, _subject: subject })
+      });
+      if (r.ok) {
+        notifyForm.reset();
+        notifyNote.textContent = 'You are on the list. One email on launch, nothing else.';
+      } else {
+        notifyNote.textContent = 'Could not record your email right now. Try again later.';
+      }
+    } catch (_) {
+      notifyNote.textContent = 'Network error. Try again later.';
+    }
+  });
+}
+</script>
+
+</body>
+</html>

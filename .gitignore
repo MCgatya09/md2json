@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars
+.dev.vars.*
+*.log
+.DS_Store
+.idea/
+.vscode/
+coverage/
+# local opencode / agent state should never leak
+.opencode/
+.session/
+session-ses_*.md
+# keep the parent `Az eredeti cél.txt` sem a-ban belul a project root outside-nel
+# but the parent dir is not part of this repo anyway

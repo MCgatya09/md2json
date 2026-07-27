@@ -1,0 +1,28 @@
+name = "md2json"
+main = "src/index.ts"
+compatibility_date = "2026-07-01"
+compatibility_flags = ["nodejs_compat"]
+
+[[rules]]
+type = "Text"
+globs = ["**/*.yaml", "**/*.yml"]
+fallthrough = true
+
+[observability]
+enabled = true
+
+# DEV defaults. In production, the ENV var is set to "production" by the
+# [env.production] block below, and the RAPIDAPI_PROXY_SECRET is injected
+# via `wrangler secret put --env production RAPIDAPI_PROXY_SECRET`.
+
+[vars]
+ENV = "development"
+VERSION = "0.1.0"
+
+[env.production]
+name = "md2json-prod"
+vars = { ENV = "production", VERSION = "0.1.0" }
+
+[[env.production.kv_namespaces]]
+binding = "NOTIFY_KV"
+id = "3196dff92fb04bcb87d64a47f49783e0"
